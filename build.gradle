@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
 }
 
-version = '1.0.1'
+version = '1.1.0'
 group = 'ru.neonpaws'
 
 repositories { mavenCentral() }
@@ -13,7 +13,15 @@ configurations {
     launcherRuntimeMods { transitive = false }
 }
 
+sourceSets {
+    launcher {
+        java.srcDir('launcher/src/main/java')
+        resources.srcDir('src/main/resources/assets/neonpaws/textures')
+    }
+}
+
 dependencies {
+    launcherImplementation('com.google.code.gson:gson:2.11.0') { transitive = false }
     launcherRuntimeMods 'net.fabricmc.fabric-api:fabric-api:0.115.6+1.21.1'
     minecraft 'com.mojang:minecraft:1.21.1'
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
@@ -29,18 +37,14 @@ java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
-sourceSets {
-    launcher {
-        java.srcDir('launcher/src/main/java')
-        resources.srcDir('src/main/resources/assets/neonpaws/textures')
-    }
-}
-
 tasks.register('launcherJar', Jar) {
     dependsOn tasks.named('remapJar'), tasks.named('launcherClasses')
     archiveBaseName = 'neon-paws-launcher'
     from sourceSets.launcher.output
     from configurations.launcherRuntimeMods
+    from({ configurations.launcherRuntimeClasspath.collect { zipTree(it) } }) {
+        exclude 'META-INF/versions/**', 'META-INF/MANIFEST.MF'
+    }
     from(tasks.named('remapJar')) { rename { 'neon-paws-mod.jar' } }
     manifest { attributes 'Main-Class': 'ru.neonpaws.launcher.Launcher' }
 }

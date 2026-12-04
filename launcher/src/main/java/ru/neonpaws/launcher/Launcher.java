@@ -8,6 +8,13 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.prefs.Preferences;
 
@@ -19,14 +26,24 @@ public final class Launcher {
     private static final Color MUTED = new Color(0xbcadc9);
     private static final Color PINK = new Color(0xff86b8);
     private static final Color MINT = new Color(0x8cf5d4);
-    private static final URI PRISM_DOWNLOAD = URI.create("https://prismlauncher.org/download/");
+    private static final URI API_REGISTRATION = URI.create("https://help.minecraft.net/hc/en-us/articles/16254801392141");
+    private static final Path DATA = GameInstallation.defaultRoot();
+
+    private static FileChannel lockChannel;
+    private static FileLock launcherLock;
 
     private final JFrame window = new JFrame("Neon Paws Launcher");
     private final Preferences preferences = Preferences.userNodeForPackage(Launcher.class);
-    private final JLabel status = label("При первом запуске войди в аккаунт через Prism Launcher.", MUTED, 13, Font.PLAIN);
+    private final GameInstallation installation = new GameInstallation(DATA);
+    private final JLabel status = label("Вход через аккаунт Microsoft", MUTED, 13, Font.PLAIN);
     private final JButton play = new ActionButton("Играть", true);
-    private final JButton prism = new ActionButton("Открыть Prism", false);
+    private final JButton install = new ActionButton("Установить игру", false);
     private final JButton settings = new ActionButton("Настройки", false);
+    private MicrosoftLogin.Session session;
+    private JDialog deviceDialog;
+    private Process game;
+
+    private record Result(MicrosoftLogin.Session session, Process game) { }
 
     private Launcher() throws IOException {
         window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -43,9 +60,12 @@ public final class Launcher {
         root.add(footer(), BorderLayout.SOUTH);
         window.setContentPane(root);
         window.getRootPane().setDefaultButton(play);
-        play.addActionListener(event -> startPrism(true));
-        prism.addActionListener(event -> startPrism(false));
+        play.addActionListener(event -> prepare(true));
+        install.addActionListener(event -> prepare(false));
         settings.addActionListener(event -> showSettings());
+        if (clientId().isEmpty()) {
+            status.setText("Для входа нужен Client ID Neon Paws.");
+        }
         window.setVisible(true);
     }
 
@@ -56,6 +76,15 @@ public final class Launcher {
         }
         SwingUtilities.invokeLater(() -> {
             try {
+                Files.createDirectories(DATA);
+                lockChannel = FileChannel.open(DATA.resolve("launcher.lock"),
+                        StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                launcherLock = lockChannel.tryLock();
+                if (launcherLock == null) {
+                    lockChannel.close();
+                    JOptionPane.showMessageDialog(null, "Neon Paws уже открыт.");
+                    return;
+                }
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
                 new Launcher();
             } catch (Exception e) {
@@ -112,94 +141,175 @@ public final class Launcher {
         footer.setOpaque(false);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.setOpaque(false);
-        buttons.add(prism);
+        buttons.add(install);
         buttons.add(play);
         footer.add(status, BorderLayout.CENTER);
         footer.add(buttons, BorderLayout.EAST);
         return footer;
     }
 
-    private void startPrism(boolean playGame) {
+    private void prepare(boolean playGame) {
+        if (game != null && game.isAlive()) {
+            return;
+        }
+        String id = clientId();
+        if (playGame && id.isEmpty()) {
+            showSettings();
+            return;
+        }
         setBusy(true);
-        status.setForeground(MUTED);
-        status.setText(playGame ? "Подготавливаю профиль Neon Paws…" : "Открываю Prism Launcher…");
-        String program = preferences.get("prismProgram", "");
-        String data = preferences.get("prismData", "");
-        new SwingWorker<Prism, Void>() {
+        showStatus("Подготавливаю Minecraft…", MUTED);
+        MicrosoftLogin.Session current = session;
+        int memory = preferences.getInt("memoryMb", 3072);
+        new SwingWorker<Result, String>() {
             @Override
-            protected Prism doInBackground() throws IOException {
-                Prism launcher = Prism.locate(program, data);
-                launcher.start(playGame);
-                return launcher;
+            protected Result doInBackground() throws IOException, InterruptedException {
+                GameInstallation.Profile profile = installation.prepare(this::publish);
+                if (!playGame) {
+                    return new Result(current, null);
+                }
+                MicrosoftLogin.Session account = current;
+                if (account == null || !account.valid()) {
+                    publish("Ожидаю вход в Microsoft…");
+                    account = new MicrosoftLogin().signIn(id,
+                            code -> SwingUtilities.invokeLater(() -> showDeviceCode(code, this)));
+                }
+                return new Result(account, installation.start(profile, account, id, memory));
+            }
+
+            @Override
+            protected void process(List<String> updates) {
+                showStatus(updates.getLast(), MUTED);
             }
 
             @Override
             protected void done() {
-                setBusy(false);
+                if (deviceDialog != null) {
+                    deviceDialog.dispose();
+                    deviceDialog = null;
+                }
                 try {
-                    Prism launcher = get();
-                    status.setForeground(MINT);
-                    status.setText(playGame ? "Команда запуска передана Prism Launcher." : "Prism Launcher открыт.");
-                    status.setToolTipText(launcher.dataPath().toString());
+                    Result result = get();
+                    session = result.session();
+                    game = result.game();
+                    if (game == null) {
+                        showStatus("Minecraft и визуалы установлены.", MINT);
+                    } else {
+                        showStatus("Minecraft запущен · " + session.name(), MINT);
+                        game.onExit().thenAccept(process -> SwingUtilities.invokeLater(() -> {
+                            setBusy(false);
+                            if (process.exitValue() == 0) {
+                                showStatus("Minecraft закрыт.", MUTED);
+                            } else {
+                                showStatus("Minecraft завершился с ошибкой. Журнал в game/logs.", PINK);
+                            }
+                        }));
+                    }
+                } catch (CancellationException e) {
+                    showStatus("Вход отменён.", MUTED);
                 } catch (ExecutionException e) {
                     Throwable cause = e.getCause();
-                    status.setForeground(PINK);
-                    status.setText("Проверь настройки Prism Launcher.");
-                    status.setToolTipText(null);
-                    JOptionPane.showMessageDialog(window, cause.getMessage(), "Запуск Neon Paws", JOptionPane.WARNING_MESSAGE);
+                    showStatus("Запуск прерван.", PINK);
+                    String message = cause instanceof IOException && cause.getMessage() != null
+                            ? cause.getMessage() : "Не удалось подготовить игру. Проверь подключение и повтори запуск.";
+                    JOptionPane.showMessageDialog(window, message, "Neon Paws", JOptionPane.WARNING_MESSAGE);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                } finally {
+                    setBusy(game != null && game.isAlive());
                 }
             }
         }.execute();
     }
 
+    private void showDeviceCode(MicrosoftLogin.DeviceCode code, SwingWorker<?, ?> task) {
+        if (task.isDone()) {
+            return;
+        }
+        deviceDialog = new JDialog(window, "Вход в Microsoft", Dialog.ModalityType.MODELESS);
+        deviceDialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        deviceDialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent event) {
+                task.cancel(true);
+            }
+        });
+        JPanel fields = new JPanel(new GridLayout(0, 1, 0, 10));
+        fields.setBorder(new EmptyBorder(18, 19, 18, 19));
+        fields.add(new JLabel("Открой сайт Microsoft и введи код для входа."));
+        JTextField value = new JTextField(code.code());
+        value.setEditable(false);
+        value.setHorizontalAlignment(JTextField.CENTER);
+        value.setFont(new Font(Font.MONOSPACED, Font.BOLD, 24));
+        fields.add(value);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton cancel = new JButton("Отмена");
+        cancel.addActionListener(event -> task.cancel(true));
+        JButton browse = new JButton("Открыть Microsoft");
+        browse.addActionListener(event -> openLink(code.verification()));
+        actions.add(cancel);
+        actions.add(browse);
+        fields.add(actions);
+        deviceDialog.add(fields);
+        deviceDialog.pack();
+        deviceDialog.setLocationRelativeTo(window);
+        deviceDialog.setVisible(true);
+        value.requestFocusInWindow();
+        value.selectAll();
+    }
+
+    private void showStatus(String message, Color color) {
+        status.setForeground(color);
+        status.setText(message);
+        status.setToolTipText(DATA.toString());
+    }
+
     private void setBusy(boolean busy) {
         play.setEnabled(!busy);
-        prism.setEnabled(!busy);
+        install.setEnabled(!busy);
         settings.setEnabled(!busy);
     }
 
+    private String clientId() {
+        return preferences.get("clientId", "");
+    }
+
     private void showSettings() {
-        JTextField program = new JTextField(preferences.get("prismProgram", ""), 30);
-        JTextField data = new JTextField(preferences.get("prismData", ""), 30);
+        JTextField client = new JTextField(clientId(), 32);
+        JSpinner memory = new JSpinner(new SpinnerNumberModel(preferences.getInt("memoryMb", 3072), 1536, 12288, 512));
         JPanel fields = new JPanel(new GridLayout(0, 1, 0, 8));
-        fields.add(new JLabel("Файл Prism Launcher"));
-        fields.add(pathField(program, false));
-        fields.add(new JLabel("Папка данных Prism Launcher"));
-        fields.add(pathField(data, true));
-        fields.add(new JLabel("Пустые поля включают автоматический поиск."));
-        JButton download = new JButton("Скачать Prism Launcher");
-        download.addActionListener(event -> {
-            try {
-                Desktop.getDesktop().browse(PRISM_DOWNLOAD);
-            } catch (IOException | UnsupportedOperationException e) {
-                JOptionPane.showMessageDialog(window, PRISM_DOWNLOAD.toString(), "Скачать Prism Launcher",
-                        JOptionPane.INFORMATION_MESSAGE);
-            }
-        });
-        fields.add(download);
-        int result = JOptionPane.showOptionDialog(window, fields, "Настройки Prism", JOptionPane.OK_CANCEL_OPTION,
+        fields.add(new JLabel("Microsoft Application (client) ID, одобренный Mojang"));
+        fields.add(client);
+        fields.add(new JLabel("Оперативная память Minecraft, МБ"));
+        fields.add(memory);
+        JButton documentation = new JButton("Регистрация приложения для Minecraft API");
+        documentation.addActionListener(event -> openLink(API_REGISTRATION));
+        fields.add(documentation);
+        int result = JOptionPane.showOptionDialog(window, fields, "Настройки Neon Paws", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, new String[]{"Сохранить", "Отмена"}, "Сохранить");
         if (result == JOptionPane.OK_OPTION) {
-            preferences.put("prismProgram", program.getText().strip());
-            preferences.put("prismData", data.getText().strip());
+            String value = client.getText().strip();
+            if (!value.isEmpty() && !value.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+                JOptionPane.showMessageDialog(window, "Client ID должен быть в формате UUID.");
+                return;
+            }
+            if (!value.equals(clientId())) {
+                session = null;
+            }
+            preferences.put("clientId", value);
+            preferences.putInt("memoryMb", (Integer) memory.getValue());
+            showStatus(value.isEmpty() ? "Для входа нужен Client ID Neon Paws." : "Client ID сохранён.", MUTED);
         }
     }
 
-    private JPanel pathField(JTextField field, boolean directory) {
-        JPanel row = new JPanel(new BorderLayout(7, 0));
-        JButton browse = new JButton("Выбрать…");
-        browse.addActionListener(event -> {
-            JFileChooser picker = new JFileChooser();
-            picker.setFileSelectionMode(directory ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_AND_DIRECTORIES);
-            if (picker.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
-                field.setText(picker.getSelectedFile().getAbsolutePath());
-            }
-        });
-        row.add(field, BorderLayout.CENTER);
-        row.add(browse, BorderLayout.EAST);
-        return row;
+    private void openLink(URI link) {
+        try {
+            Desktop.getDesktop().browse(link);
+        } catch (IOException | UnsupportedOperationException e) {
+            JTextField address = new JTextField(link.toString(), 38);
+            address.setEditable(false);
+            JOptionPane.showMessageDialog(window, address, "Открыть в браузере", JOptionPane.INFORMATION_MESSAGE);
+        }
     }
 
     private static BufferedImage image(String filename) throws IOException {

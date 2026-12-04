@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "neonpaws",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "name": "Neon Paws",
   "description": "ASCII-заставка и анимированные бойкиссеры в Minecraft.",
   "environment": "client",
