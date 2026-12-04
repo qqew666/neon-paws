@@ -50,6 +50,10 @@ public final class Launcher {
     }
 
     public static void main(String[] args) {
+        if (GraphicsEnvironment.isHeadless()) {
+            System.err.println("Neon Paws нужен графический сеанс и Java 21 с поддержкой AWT.");
+            System.exit(1);
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
