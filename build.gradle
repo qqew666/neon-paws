@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
 }
 
-version = '1.0.0'
+version = '1.0.1'
 group = 'ru.neonpaws'
 
 repositories { mavenCentral() }
@@ -19,6 +19,7 @@ dependencies {
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.16.14'
     modImplementation fabricApi.module('fabric-rendering-v1', '0.115.6+1.21.1')
+    modImplementation fabricApi.module('fabric-resource-loader-v0', '0.115.6+1.21.1')
     modImplementation fabricApi.module('fabric-screen-api-v1', '0.115.6+1.21.1')
     modImplementation fabricApi.module('fabric-lifecycle-events-v1', '0.115.6+1.21.1')
     modImplementation fabricApi.module('fabric-key-binding-api-v1', '0.115.6+1.21.1')

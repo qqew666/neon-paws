@@ -9,7 +9,7 @@
 ## Через лаунчер Neon Paws
 
 1. Установи [Java 21](https://adoptium.net/temurin/releases/?version=21) и [Prism Launcher](https://prismlauncher.org/download/). Добавь аккаунт Microsoft с Minecraft Java Edition в Prism.
-2. Скачай `neon-paws-launcher-1.0.0.jar` со страницы [релизов](https://github.com/qqew666/neon-paws/releases/latest). Открой файл двойным щелчком или командой `java -jar neon-paws-launcher-1.0.0.jar`.
+2. Скачай `neon-paws-launcher-1.0.1.jar` со страницы [релизов](https://github.com/qqew666/neon-paws/releases/latest). Открой файл двойным щелчком или командой `java -jar neon-paws-launcher-1.0.1.jar`.
 3. Нажми **Играть**. Neon Paws создаст профиль **Neon Paws** в Prism, установит мод и Fabric API и передаст Prism запуск игры. Prism скачает файлы Minecraft и Fabric при первом запуске.
 
 Если Prism установлен в нестандартную папку, открой **Настройки** и укажи его исполняемый файл или `.app`. При необходимости укажи корневую папку данных Prism. Её можно открыть в Prism через **Folders → Launcher Root**. Если Prism уже открыт и ещё не видит профиль, перезапусти Prism и снова нажми **Играть**.
@@ -17,7 +17,7 @@
 ## Через любой лаунчер с Fabric
 
 1. Создай профиль Minecraft Java Edition **1.21.1** с [Fabric Loader 0.16.14 или новее](https://fabricmc.net/use/installer/).
-2. Скачай `neon-paws-1.0.0.jar` из [релизов](https://github.com/qqew666/neon-paws/releases/latest) и [Fabric API для 1.21.1](https://modrinth.com/mod/fabric-api/version/0.115.6%2B1.21.1). Положи оба JAR в `mods` этого профиля.
+2. Скачай `neon-paws-1.0.1.jar` из [релизов](https://github.com/qqew666/neon-paws/releases/latest) и [Fabric API для 1.21.1](https://modrinth.com/mod/fabric-api/version/0.115.6%2B1.21.1). Положи оба JAR в `mods` этого профиля.
 3. Запусти игру. Клавишу переключения можно поменять в настройках управления, в группе **Neon Paws**.
 
 ## Сборка из исходников
