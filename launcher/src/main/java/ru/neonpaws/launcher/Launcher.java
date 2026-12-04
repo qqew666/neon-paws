@@ -26,7 +26,7 @@ public final class Launcher {
     private static final Color MUTED = new Color(0xbcadc9);
     private static final Color PINK = new Color(0xff86b8);
     private static final Color MINT = new Color(0x8cf5d4);
-    private static final URI API_REGISTRATION = URI.create("https://help.minecraft.net/hc/en-us/articles/16254801392141");
+    private static final URI API_REGISTRATION = URI.create("https://aka.ms/mce-reviewappid");
     private static final Path DATA = GameInstallation.defaultRoot();
 
     private static FileChannel lockChannel;

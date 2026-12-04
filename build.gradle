@@ -16,6 +16,7 @@ configurations {
 sourceSets {
     launcher {
         java.srcDir('launcher/src/main/java')
+        resources.srcDir('launcher/src/main/resources')
         resources.srcDir('src/main/resources/assets/neonpaws/textures')
     }
 }
